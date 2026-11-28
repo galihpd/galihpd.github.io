@@ -1,669 +1,182 @@
-<title>Stallion VTOL Sim</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;600&display=swap">
-<style>
-/* Layout: full-height flight view on the left, instructor panel on the right (stacks under the view on phones). Deliberately one dark "ground station" look. */
-:root{
-  --bg:#0f1418; --panel:#151c22; --line:#26313a; --ink:#e4e9ee; --mute:#8a98a5;
-  --accent:#ff8a3d; --ok:#53c98b; --warn:#f2c14e; --bad:#ff5d5d; --osd:#f4f7fa;
-  --f-display:"Barlow Condensed","Arial Narrow",sans-serif;
-  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
-  color-scheme:dark;
-}
-html,body{height:100%}
-body{background:var(--bg);color:var(--ink);font-family:var(--f-body);overflow:hidden}
-#app{display:flex;height:100%;min-height:0}
-#view{position:relative;flex:1;min-width:0;background:#9fc3e0;overflow:hidden}
-#view canvas{display:block;width:100%;height:100%;outline:none}
-#panel{width:340px;flex:none;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:18px}
-@media (max-width:860px){#app{flex-direction:column}#view{flex:none;height:58vh}#panel{width:auto;border-left:0;border-top:1px solid var(--line);flex:1}}
-h1{font-family:var(--f-display);font-weight:600;font-size:26px;letter-spacing:.02em;margin:0;line-height:1}
-h2{font-family:var(--f-display);font-weight:600;font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:0 0 8px}
-.sub{color:var(--mute);font-size:12.5px;line-height:1.5;margin-top:6px}
-section{display:flex;flex-direction:column;gap:8px}
-/* OSD */
-.osd{position:absolute;font-family:var(--f-mono);color:var(--osd);font-size:13px;line-height:1.45;text-shadow:0 0 3px #000,0 1px 2px #000;pointer-events:none;white-space:pre;font-variant-numeric:tabular-nums}
-#osdTL{left:12px;top:10px}#osdTR{right:12px;top:10px;text-align:right}#osdBL{left:12px;bottom:56px}#osdBR{right:12px;bottom:56px;text-align:right}
-#osdC{left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;font-size:18px;font-weight:600}
-#mode{font-size:20px;font-weight:600}
-.w{color:var(--warn)}.b{color:var(--bad)}.g{color:var(--ok)}.a{color:var(--accent)}
-#horizon{position:absolute;left:50%;top:50%;width:240px;height:0;border-top:2px solid rgba(255,255,255,.75);margin-left:-120px;pointer-events:none;box-shadow:0 0 2px #000}
-#horizon:before,#horizon:after{content:"";position:absolute;top:-6px;width:2px;height:10px;background:rgba(255,255,255,.75)}
-#horizon:before{left:0}#horizon:after{right:0}
-#cross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;pointer-events:none;border:2px solid rgba(255,255,255,.8);border-radius:50%}
-/* mode bar */
-#bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px 10px;background:linear-gradient(transparent,rgba(0,0,0,.55));flex-wrap:wrap}
-#bar button,.btn{font-family:var(--f-mono);font-size:12px;color:var(--ink);background:rgba(20,26,32,.85);border:1px solid var(--line);border-radius:6px;padding:6px 9px;cursor:pointer}
-#bar button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
-#bar button:focus-visible,.btn:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.btn:hover,#bar button:hover{border-color:#3b4a57}
-/* panel bits */
-#pad{display:flex;align-items:center;gap:10px;font-size:13px}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--bad);flex:none}
-.dot.on{background:var(--ok)}
-.sticks{display:flex;gap:10px}
-.stick{position:relative;width:64px;height:64px;border:1px solid var(--line);border-radius:8px;background:#10161b}
-.stick i{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--accent);left:50%;top:50%}
-.stick span{position:absolute;bottom:2px;left:0;right:0;text-align:center;font-size:9.5px;color:var(--mute);font-family:var(--f-mono)}
-ol.lessons{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;counter-reset:l}
-ol.lessons li{counter-increment:l;border:1px solid var(--line);border-radius:8px;padding:8px 10px 8px 34px;position:relative;font-size:13px;line-height:1.45}
-ol.lessons li:before{content:counter(l);position:absolute;left:10px;top:8px;font-family:var(--f-mono);color:var(--mute);font-size:12px}
-ol.lessons li.cur{border-color:var(--accent)}
-ol.lessons li.done{opacity:.6}ol.lessons li.done:before{content:"✓";color:var(--ok)}
-ol.lessons li small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
-table{border-collapse:collapse;width:100%;font-size:12.5px}
-td{padding:4px 0;border-bottom:1px solid var(--line);vertical-align:top}
-td:first-child{font-family:var(--f-mono);color:var(--accent);white-space:nowrap;padding-right:10px}
-label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}
-label.row input[type=range]{width:150px;accent-color:var(--accent)}
-select{background:#10161b;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12.5px}
-.note{font-size:12px;color:var(--mute);line-height:1.5}
-.spec{font-family:var(--f-mono);font-size:11.5px;color:var(--mute);line-height:1.6}
-#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.65);padding:6px 12px;border-radius:6px;font-family:var(--f-mono);font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none}
-#toast.on{opacity:1}
-@media (prefers-reduced-motion:reduce){#toast{transition:none}}
-</style>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/flowbite@1.5.4/dist/flowbite.min.css" />
+  <link rel="icon" type="image/x-icon" href="../../../content/etc/pavicon.ico">
+  <title>Galih Prakoso</title>
+  <script>
+    document.documentElement.classList.add('dark');
+  </script>
+  <script src="https://unpkg.com/flowbite@1.5.4/dist/flowbite.js"></script>
+</head>
+<body bgcolor="#111827">
 
-<div id="app">
-  <div id="view">
-    <div id="horizon" hidden></div><div id="cross" hidden></div>
-    <div class="osd" id="osdTL"></div>
-    <div class="osd" id="osdTR"></div>
-    <div class="osd" id="osdBL"></div>
-    <div class="osd" id="osdBR"></div>
-    <div class="osd" id="osdC"></div>
-    <div id="toast"></div>
-    <div id="bar">
-      <button id="m-QSTABILIZE" data-m="QSTABILIZE">QSTAB</button>
-      <button id="m-QHOVER" data-m="QHOVER">QHOVER</button>
-      <button id="m-QLOITER" data-m="QLOITER">QLOITER</button>
-      <button id="m-FBWA" data-m="FBWA">FBWA</button>
-      <button id="m-QRTL" data-m="QRTL">QRTL</button>
-      <button id="m-QLAND" data-m="QLAND">QLAND</button>
-      <button id="bArm">ARM</button>
-      <button id="bCam">KAMERA</button>
-      <button id="bReset">RESET</button>
-      <button id="bSnd" aria-pressed="true">SUARA</button>
-    </div>
+  <header>
+    <nav class="bg-white px-4 lg:px-6 py-2.5 dark:bg-gray-800">
+      <div class="flex flex-wrap justify-between items-center mx-auto max-w-screen-xl">
+        <a href="../../../index.html" class="flex items-center">
+          <span class="self-center text-xl font-semibold whitespace-nowrap dark:text-white">Galih Prakoso</span>
+        </a>
+        <div class="flex items-center lg:order-2">
+          <button data-collapse-toggle="mobile-menu-2" type="button" class="inline-flex items-center p-2 ml-1 text-sm text-gray-500 rounded-lg lg:hidden hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:text-gray-400 dark:hover:bg-gray-700 dark:focus:ring-gray-600" aria-controls="mobile-menu-2" aria-expanded="false">
+            <span class="sr-only">Open main menu</span>
+            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+              <path fill-rule="evenodd" d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 10a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 15a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clip-rule="evenodd"></path>
+            </svg>
+            <svg class="hidden w-6 h-6" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+              <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="hidden justify-between items-center w-full lg:flex lg:w-auto lg:order-1" id="mobile-menu-2">
+          <ul class="flex flex-col mt-4 font-medium lg:flex-row lg:space-x-8 lg:mt-0">
+            <li>
+              <a href="../../../index.html" class="block py-2 pr-4 pl-3 text-gray-700 lg:border-0 lg:hover:text-primary-700 lg:p-0 dark:text-gray-400 lg:dark:hover:text-white dark:hover:text-white dark:border-gray-700">Home</a>
+            </li>
+            <li>
+              <a href="../../../index.html#work" class="block py-2 pr-4 pl-3 text-gray-700 lg:border-0 lg:hover:text-primary-700 lg:p-0 dark:text-gray-400 lg:dark:hover:text-white dark:hover:text-white dark:border-gray-700">Work</a>
+            </li>
+            <li>
+              <a href="../../../index.html#blog" class="block py-2 pr-4 pl-3 text-white rounded bg-primary-700 lg:bg-transparent lg:text-primary-700 lg:p-0 dark:text-white">Blog</a>
+            </li>
+            <li>
+              <a href="../../../index.html#about" class="block py-2 pr-4 pl-3 text-gray-700 lg:border-0 lg:hover:text-primary-700 lg:p-0 dark:text-gray-400 lg:dark:hover:text-white dark:hover:text-white dark:border-gray-700">About</a>
+            </li>
+            <li>
+              <a href="../../../index.html#contact" class="block py-2 pr-4 pl-3 text-gray-700 lg:border-0 lg:hover:text-primary-700 lg:p-0 dark:text-gray-400 lg:dark:hover:text-white dark:hover:text-white dark:border-gray-700">Contact</a>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </header>
+  
+  <div id="banner" tabindex="-1" class="flex fixed z-50 gap-8 justify-between items-start py-3 px-4 w-full bg-gray-50 border border-b border-gray-200 sm:items-center dark:border-gray-700 lg:py-4 dark:bg-gray-800">
+      <p class="text-sm font-light text-gray-500 dark:text-gray-400">Mari bantu korban gempa Cianjur, Jawa Barat <a class="font-medium underline text-primary-600 dark:text-primary-500 hover:no-underline" href="https://kitabisa.com/campaign/jqruntukcianjur">Melalui Kitabisa.com</a></p>
+      <button data-collapse-toggle="banner" type="button" class="flex items-center text-gray-400 hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm p-1.5 dark:hover:bg-gray-600 dark:hover:text-white">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"></path></svg>  
+      </button>
   </div>
-  <aside id="panel">
-    <div>
-      <h1>Stallion VTOL Sim</h1>
-      <p class="sub">Latihan mode ArduPlane QuadPlane sebelum terbang beneran. Tilt-rotor 3 motor, bobot 2,15 kg, mode dan transisi meniru logika ArduPilot secara sederhana.</p>
+
+  <section class="bg-white dark:bg-gray-900 items-center">
+    <div class="max-w-2xl px-4 py-4 mx-auto items-center">
+      <h2 class="mb-4 text-3xl font-extrabold leading-tight text-gray-900 lg:mb-6 lg:text-4xl dark:text-white">How To Get Fast Ambient Occlusion On Your Cycles With Post-Pro Method</h2>
+      
+      <div class="flex items-center space-x-4 py-4">
+        <img class="w-10 h-10 rounded-full" src="../../../content/img/gue.png" alt="">
+        <div class="font-medium dark:text-white">
+            <div>By Galih Prakoso</div>
+            <div class="text-sm text-gray-500 dark:text-gray-400">November 21 2022</div>
+        </div>
+      </div>
+
+      <img class="rounded-lg max-w-full h-auto" src="last.jpg">
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">AO Off Vs AO On</p>
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+        Ambient occlusion is graphic feature that make shadow more visible and bold. This feature
+        available on eevee engine by go to render settings and you'll find ambient occlusion.   
+        But Getting ambient occlusion in cycles engine is different, you must add ambient occlusion node on shader editor.
+        And the bitter fact is getting ambient occlusion on your cycles engine will slowing your render time.
+      </p>
+
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 text-justify">
+        So why dont we separate the render result and the ambient occlusion render result?
+        Here is the thing. In eevee engine you can only showing the ambient occlusion then
+        you can render it.
+      </p>
+      <img class="rounded-lg max-w-full h-auto" src="gueao.jpg">
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">AO Maps</p>
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+        After separating the render result and AO maps you can combine those 2 images with 3rd software
+        like Adobe Photoshop even Figma. Here the steps:
+      </p>
+
+      <p class="mb-3 font-bold text-gray-700 dark:text-gray-400 text-justify text-2xl">
+        1. Render Your Main Scene
+      </p>
+      <img class="rounded-lg max-w-full h-auto" src="step1.jpg">
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">Main Scene Render Result</p>
+
+        <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+        Firstly render your main scene with cycles engine. If your scene is complex, my receomendation is save your
+        image with jpeg format to make smaller file size.       
+        </p>
+
+      <p class="mb-3 font-bold text-gray-700 dark:text-gray-400 text-justify text-2xl">
+        2. Switch To Eevee Engine
+      </p>
+      <img class="rounded-lg max-w-full h-auto" src="step2.jpg">
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">Turn On AO Only</p>
+
+        <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+        Go to eevee engine and turn on render viewport, then set the render pass to Ambient Occlusion    
+        </p>
+
+        <p class="mb-3 font-bold text-gray-700 dark:text-gray-400 text-justify text-2xl">
+          3. Setting Up The Ambient Occlusion
+        </p>
+        <img class="rounded-lg max-w-full h-auto" src="step3.jpg">
+        <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">Adjusting AO</p>
+  
+          <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+            Setting up the ambient occlusion according to your taste. If you want better result, set the trace precision to 1000
+        </p>
+
+        <p class="mb-3 font-bold text-gray-700 dark:text-gray-400 text-justify text-2xl">
+          4. Render The AO Maps
+        </p>
+        <img class="rounded-lg max-w-full h-auto" src="step4.jpg">
+        <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">Render AO</p>
+  
+          <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+            Render the viewport view by going to view > viewport render image  
+        </p>
+
+      <p class="mb-3 font-bold text-gray-700 dark:text-gray-400 text-justify text-2xl">
+        4. Combine Those 2 images
+      </p>
+      <img class="rounded-lg max-w-full h-auto" src="step5.jpg">
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">Combine 2 Image Using Photoshop</p>
+
+        <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+          After render the main scene and the AO maps, now time to combine it. Im use adobe photoshop to combine those image.
+          Put the AO maps in top and change the blending mode to overlay
+        </p>
+
+      <p class="mb-3 font-bold text-gray-700 dark:text-gray-400 text-justify text-2xl">
+        5. Little Adjust
+      </p>
+      <img class="rounded-lg max-w-full h-auto" src="step6.jpg">
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">Brigtness Adjust</p>
+
+        <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+        Because of the overbright image, we must tune the brigtness by using Brightnes/Contrast Adjustment filter.
+        And you done getting ambient occlusion in cheap method.
+        </p>
+
+      <p class="mb-3 font-bold text-gray-700 dark:text-gray-400 text-justify text-2xl">
+        The Difference
+      </p>
+      <img class="rounded-lg max-w-full h-auto" src="last.jpg">
+      <p class="mb-3 font-normal text-gray-700 dark:text-gray-500 py-2 text-center text-sm">The Difference</p>
+
+        <p class="mb-3 font-normal text-gray-700 dark:text-gray-400 py-2 text-justify">
+          You can actually using these method for animation too, but its to complicated because of my computer didnt afford that.
+        </p>
+      
+
     </div>
-    <section>
-      <h2>Kontroler</h2>
-      <div id="pad"><span class="dot" id="padDot"></span><span id="padTxt">Colok stik Xbox, lalu tekan tombol apa saja.</span></div>
-      <div class="sticks"><div class="stick"><i id="stL"></i><span>gas · yaw</span></div><div class="stick"><i id="stR"></i><span>pitch · roll</span></div></div>
-    </section>
-    <section>
-      <h2>Latihan</h2>
-      <ol class="lessons" id="lessons"></ol>
-      <button class="btn" id="bLessonReset">Ulang latihan</button>
-    </section>
-    <section>
-      <h2>Tombol</h2>
-      <table>
-        <tr><td>Stik kiri</td><td>Atas/bawah: gas (QHOVER: naik/turun). Kiri/kanan: yaw</td></tr>
-        <tr><td>Stik kanan</td><td>Depan/belakang: pitch. Kiri/kanan: roll</td></tr>
-        <tr><td>A (tahan)</td><td>Arm / disarm (harus di darat)</td></tr>
-        <tr><td>LB · Y · X</td><td>QSTABILIZE · QHOVER · QLOITER</td></tr>
-        <tr><td>B</td><td>FBWA (transisi ke mode pesawat). Di darat: arm, naikkan gas ke 60%, pesawat dilempar tangan</td></tr>
-        <tr><td>RB · D-pad ↓</td><td>QLAND · QRTL</td></tr>
-        <tr><td>View · Menu</td><td>Ganti kamera · reset</td></tr>
-        <tr><td>Keyboard</td><td>W/S gas, A/D yaw, ↑/↓ pitch, ←/→ roll, Enter arm, 1–6 mode, C kamera, R reset, Spasi pause</td></tr>
-      </table>
-    </section>
-    <section>
-      <h2>Pengaturan</h2>
-      <label class="row" for="wind">Angin <span id="windV" class="spec">2 m/s</span><input id="wind" type="range" min="0" max="10" step="0.5" value="2"></label>
-      <label class="row" for="windDir">Arah angin <span id="windDirV" class="spec">dari utara</span><input id="windDir" type="range" min="0" max="350" step="10" value="0"></label>
-      <label class="row" for="gust">Hembusan <input id="gust" type="range" min="0" max="1" step="0.1" value="0.4"></label>
-      <label class="row" for="assist">Q_ASSIST (motor VTOL bantu kalau pelan) <input id="assist" type="checkbox" checked></label>
-      <label class="row" for="wvane">Weathervane (Q_WVANE_ENABLE): hidung otomatis hadap angin di QLOITER/QLAND <input id="wvane" type="checkbox" checked></label>
-      <label class="row" for="invPitch">Balik arah pitch <input id="invPitch" type="checkbox"></label>
-      <label class="row" for="cam">Kamera <select id="cam"><option value="chase">Belakang</option><option value="fpv">FPV (kamera hidung)</option><option value="pilot">Pilot di darat</option><option value="orbit">Bebas (mouse)</option></select></label>
-    </section>
-    <section>
-      <h2>Model</h2>
-      <div class="spec">AUW 2,15 kg · bentang 1340 mm · sayap 26,5 dm²<br>3× ECO III 2807 1300KV · prop 7040 3 bilah · 4S<br>Thrust ±1,1 kg/motor · hover ±65% gas<br>Stall ±37 km/j · ARSPD_FBW_MIN 13 m/s · Q_TILT_MAX 45°<br>Baterai Li-ion 4S2P 8000 mAh</div>
-      <p class="note">Ini latihan logika mode, urutan transisi, dan feeling orientasi. Fisikanya disederhanakan dan angka thrust masih perkiraan. Tuning PID dan respon asli baru ketahuan dari log terbang pertama. Untuk latihan dengan firmware asli, pakai ArduPilot SITL nanti.</p>
-    </section>
-  </aside>
-</div>
+        </section>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module">
-import * as THREE from 'three';
-import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-
-const $=id=>document.getElementById(id);
-const V3=THREE.Vector3, D2R=Math.PI/180, G=9.81, RHO=1.225;
-const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const lerp=(a,b,t)=>a+(b-a)*t;
-const wrap=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a};
-const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-
-/* ---------- aircraft numbers (from the build notes) ---------- */
-const P={mass:2.15,S:0.265,AR:5.6,e:0.8,CD0:0.05,CL0:0.25,CLa:4.8,CLmax:1.15,
-  fMax:2*10.8,rMax:10.8,vPitch:27,arspdMin:13,assistSpd:11,tiltMax:45,tiltRateUp:40,tiltRateDn:60,
-  cap:8000,Rint:0.045,cells:4,angleMax:30};
-const GH=0.075; // belly height above ground at CG
-
-/* ---------- renderer / scene ---------- */
-const view=$('view');
-const renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.0;
-renderer.domElement.tabIndex=0;
-view.prepend(renderer.domElement);
-const scene=new THREE.Scene();
-const HORIZON=new THREE.Color('#cfe0ec'), ZENITH=new THREE.Color('#5d8fc4');
-scene.fog=new THREE.Fog(HORIZON,250,2600);
-const camera=new THREE.PerspectiveCamera(55,1,0.05,6000);
-const fpvCam=new THREE.PerspectiveCamera(92,1,0.03,6000);
-const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;
-
-{ // sky dome
-  const g=new THREE.SphereGeometry(5000,32,16);
-  const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
-    uniforms:{h:{value:HORIZON},z:{value:ZENITH}},
-    vertexShader:`varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader:`uniform vec3 h;uniform vec3 z;varying vec3 p;void main(){float t=clamp(normalize(p-cameraPosition).y,0.,1.);gl_FragColor=vec4(mix(h,z,pow(t,.55)),1.);}`});
-  const sky=new THREE.Mesh(g,m);sky.renderOrder=-1;sky.frustumCulled=false;scene.add(sky);
-  scene.userData.sky=sky;
-}
-scene.add(new THREE.HemisphereLight('#ffffff','#5b6b45',0.9));
-const sun=new THREE.DirectionalLight('#fff4e2',2.2);
-sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
-Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:1,far:80});sun.shadow.bias=-0.0002;sun.shadow.normalBias=0.02;
-scene.add(sun,sun.target);
-
-/* ground */
-function canvasTex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;if(rep)t.repeat.set(rep[0],rep[1]);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t}
-const grass=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#5f7d3c';g.fillRect(0,0,w,h);for(let i=0;i<5000;i++){const v=Math.random();g.fillStyle=`rgba(${v<.5?40:120},${v<.5?70:140},${v<.5?25:60},${.12+Math.random()*.15})`;g.fillRect(Math.random()*w,Math.random()*h,2+Math.random()*3,2+Math.random()*3)}g.strokeStyle='rgba(0,0,0,.05)';g.strokeRect(0,0,w,h)},[600,600]);
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(6000,6000),new THREE.MeshStandardMaterial({map:grass,roughness:1}));
-ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-const field=new THREE.Mesh(new THREE.PlaneGeometry(40,260),new THREE.MeshStandardMaterial({roughness:1,map:canvasTex(64,512,(g,w,h)=>{for(let i=0;i<16;i++){g.fillStyle=i%2?'#86a456':'#7b9a4d';g.fillRect(0,i*h/16,w,h/16)}})}));
-field.rotation.x=-Math.PI/2;field.position.set(0,0.03,-80);field.receiveShadow=true;field.renderOrder=1;Object.assign(field.material,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});scene.add(field);
-const pad=new THREE.Mesh(new THREE.CircleGeometry(1.6,40),new THREE.MeshStandardMaterial({roughness:.9,map:canvasTex(256,256,(g,w,h)=>{g.fillStyle='#d9d4c4';g.fillRect(0,0,w,h);g.strokeStyle='#e8590c';g.lineWidth=14;g.beginPath();g.arc(w/2,h/2,w/2-12,0,7);g.stroke();g.fillStyle='#e8590c';g.font='bold 150px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('H',w/2,h/2+8)})}));
-pad.rotation.x=-Math.PI/2;pad.position.y=0.06;pad.receiveShadow=true;pad.renderOrder=2;Object.assign(pad.material,{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});scene.add(pad);
-{ // trees, houses, hills
-  const rnd=(s=>()=>(s=(s*16807)%2147483647)/2147483647)(42);
-  const N=420, cone=new THREE.ConeGeometry(1,1,7), trunk=new THREE.CylinderGeometry(.12,.15,1,6);
-  const iC=new THREE.InstancedMesh(cone,new THREE.MeshStandardMaterial({color:'#3c5a2c',roughness:1,flatShading:true}),N);
-  const iT=new THREE.InstancedMesh(trunk,new THREE.MeshStandardMaterial({color:'#5a4330',roughness:1}),N);
-  const m=new THREE.Matrix4(),q=new THREE.Quaternion(),s=new V3(),p=new V3();
-  for(let i=0;i<N;i++){let x,z;do{x=(rnd()-.5)*900;z=(rnd()-.5)*900}while(Math.abs(x)<45&&z>-230&&z<70);
-    const h=5+rnd()*9,r=1.6+rnd()*1.8;
-    m.compose(p.set(x,1.2+h/2,z),q,s.set(r,h,r));iC.setMatrixAt(i,m);
-    m.compose(p.set(x,.7,z),q,s.set(1,1.4,1));iT.setMatrixAt(i,m)}
-  iC.castShadow=true;scene.add(iC,iT);
-  const wall=new THREE.MeshStandardMaterial({color:'#e6dccb',roughness:.9}),roof=new THREE.MeshStandardMaterial({color:'#a2482e',roughness:.8});
-  [[60,-40,0],[75,-55,.4],[-70,30,1],[-85,10,.2],[110,60,.8]].forEach(([x,z,r])=>{
-    const b=new THREE.Mesh(new THREE.BoxGeometry(8,4,6),wall);b.position.set(x,2,z);b.rotation.y=r;b.castShadow=b.receiveShadow=true;
-    const t=new THREE.Mesh(new THREE.ConeGeometry(6.2,2.6,4),roof);t.position.set(x,5.3,z);t.rotation.y=r+Math.PI/4;t.scale.set(1,1,.8);t.castShadow=true;scene.add(b,t)});
-  const hillM=new THREE.MeshStandardMaterial({color:'#6f8a62',roughness:1,flatShading:true});
-  for(let i=0;i<26;i++){const a=i/26*Math.PI*2+rnd()*.2,R=1500+rnd()*900,h=80+rnd()*220;
-    const c=new THREE.Mesh(new THREE.ConeGeometry(260+rnd()*300,h,6),hillM);c.position.set(Math.cos(a)*R,h/2-2,Math.sin(a)*R);scene.add(c)}
-  const sock=new THREE.Group();const pole=new THREE.Mesh(new THREE.CylinderGeometry(.04,.05,4,6),new THREE.MeshStandardMaterial({color:'#cccccc'}));pole.position.y=2;
-  const cone2=new THREE.Mesh(new THREE.ConeGeometry(.25,1.4,10,1,true),new THREE.MeshStandardMaterial({color:'#ff7a1a',side:THREE.DoubleSide}));cone2.rotation.z=Math.PI/2;cone2.position.set(.7,3.8,0);
-  const sockArm=new THREE.Group();sockArm.position.set(0,0,0);sockArm.add(cone2);sock.add(pole,sockArm);sock.position.set(8,0,4);scene.add(sock);scene.userData.sock=sockArm;
-}
-
-/* ---------- procedural Stallion model (metres, nose toward -Z, origin at CG) ---------- */
-const MAT={lw:new THREE.MeshStandardMaterial({color:'#e8e2d3',roughness:.7,side:THREE.DoubleSide}),
-  petg:new THREE.MeshStandardMaterial({color:'#5a6474',roughness:.5,side:THREE.DoubleSide}),
-  carbon:new THREE.MeshStandardMaterial({color:'#25272b',roughness:.35,metalness:.3}),
-  motor:new THREE.MeshStandardMaterial({color:'#1d2024',roughness:.4,metalness:.6}),
-  bell:new THREE.MeshStandardMaterial({color:'#c4572a',roughness:.4,metalness:.5}),
-  prop:new THREE.MeshStandardMaterial({color:'#15171a',roughness:.5}),
-  disc:new THREE.MeshBasicMaterial({color:'#111',transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide}),
-  ctrl:new THREE.MeshStandardMaterial({color:'#d8d0be',roughness:.7,side:THREE.DoubleSide}),
-  cam:new THREE.MeshStandardMaterial({color:'#111',roughness:.3})};
-function airfoil(t){const s=new THREE.Shape();const n=18,up=[],lo=[];
-  for(let i=0;i<=n;i++){const x=(1-Math.cos(i/n*Math.PI))/2;const yt=5*t*(.2969*Math.sqrt(x)-.126*x-.3516*x*x+.2843*x**3-.1015*x**4);const yc=.03*x*(1-x)*4*.5;up.push([x,yc+yt]);lo.push([x,yc-yt])}
-  s.moveTo(up[0][0],up[0][1]);up.forEach(p=>s.lineTo(p[0],p[1]));for(let i=lo.length-1;i>=0;i--)s.lineTo(lo[i][0],lo[i][1]);return s}
-function panel(span,cr,ct,sweep,dihed,side,thick=.12){
-  const g=new THREE.ExtrudeGeometry(airfoil(thick),{depth:span,bevelEnabled:false,steps:6,curveSegments:2});
-  const p=g.attributes.position;
-  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),s=z/span,c=lerp(cr,ct,s);
-    p.setXYZ(i,side*z,y*c+dihed*z,sweep*s+x*c)}
-  g.computeVertexNormals();return g}
-function prop(){const g=new THREE.Group();const blades=new THREE.Group();
-  for(let k=0;k<3;k++){const b=new THREE.Mesh(new THREE.BoxGeometry(.085,.004,.016),MAT.prop);b.position.x=.045;const h=new THREE.Group();h.rotation.y=k*2*Math.PI/3;b.rotation.x=.25;h.add(b);blades.add(h)}
-  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.009,.009,.012,10),MAT.prop);
-  const disc=new THREE.Mesh(new THREE.CircleGeometry(.089,36),MAT.disc.clone());disc.rotation.x=-Math.PI/2;disc.material.opacity=0;disc.castShadow=false;
-  g.add(blades,hub,disc);g.userData={blades,disc};return g}
-function motorPod(){const g=new THREE.Group();
-  const base=new THREE.Mesh(new THREE.CylinderGeometry(.017,.017,.012,16),MAT.motor);base.position.y=.016;
-  const bellM=new THREE.Mesh(new THREE.CylinderGeometry(.0175,.0175,.02,16),MAT.bell);bellM.position.y=.032;
-  const pr=prop();pr.position.y=.05;g.add(base,bellM,pr);g.userData.prop=pr;return g}
-function buildModel(){
-  const root=new THREE.Group();
-  // fuselage (lathe, nose to tail pod)
-  const prof=[[0,-.28],[.022,-.27],[.04,-.24],[.054,-.18],[.06,-.1],[.061,0],[.058,.1],[.048,.18],[.03,.25],[.012,.3],[0,.305]].map(([r,z])=>new THREE.Vector2(r,z));
-  const fg=new THREE.LatheGeometry(prof,28);fg.rotateX(Math.PI/2);fg.scale(.85,1.12,1);
-  const fus=new THREE.Mesh(fg,MAT.lw);root.add(fus);
-  const camBox=new THREE.Mesh(new THREE.BoxGeometry(.022,.022,.02),MAT.cam);camBox.position.set(0,.012,-.272);root.add(camBox);
-  // wing halves (root LE z -0.07, chord 255 -> 170, half span 0.67)
-  const wingY=.05,wLE=-.07;
-  for(const side of[1,-1]){const w=new THREE.Mesh(panel(.64,.255,.17,.03,.035,side,.12),MAT.lw);w.position.set(side*.03,wingY,wLE);root.add(w)}
-  const center=new THREE.Mesh(new THREE.BoxGeometry(.06,.02,.25),MAT.lw);center.position.set(0,wingY+.012,wLE+.125);root.add(center);
-  // ailerons on the outer trailing edge
-  const ail=[];
-  for(const side of[1,-1]){const piv=new THREE.Group();
-    const s0=.30/.64,s1=.60/.64,zTE0=wLE+.03*s0+lerp(.255,.17,s0),zTE1=wLE+.03*s1+lerp(.255,.17,s1);
-    piv.position.set(side*.48,wingY+.035*.48+.004,(zTE0+zTE1)/2-.004);
-    const a=new THREE.Mesh(new THREE.BoxGeometry(.30,.006,.045),MAT.ctrl);a.position.z=.022;piv.add(a);root.add(piv);ail.push(piv)}
-  // VTOL booms + tilting front motors
-  const tiltPiv=[];
-  for(const side of[1,-1]){const b=new THREE.Mesh(new THREE.BoxGeometry(.028,.03,.17),MAT.petg);b.position.set(side*.31,wingY-.01,-.08);b.castShadow=true;root.add(b);
-    const piv=new THREE.Group();piv.position.set(side*.31,wingY+.005,-.148);
-    const mount=new THREE.Mesh(new THREE.BoxGeometry(.036,.012,.036),MAT.petg);mount.position.y=.004;piv.add(mount);
-    const pod=motorPod();piv.add(pod);piv.userData.prop=pod.userData.prop;root.add(piv);tiltPiv.push(piv)}
-  // tail boom, rear motor, V-tail
-  const boom=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,.43,12),MAT.carbon);boom.rotation.x=Math.PI/2;boom.position.set(0,.0,.41);root.add(boom);
-  const rmount=new THREE.Mesh(new THREE.BoxGeometry(.034,.02,.034),MAT.petg);rmount.position.set(0,.016,.39);root.add(rmount);
-  const rpod=motorPod();rpod.position.set(0,.02,.39);root.add(rpod);
-  const tailHub=new THREE.Mesh(new THREE.CylinderGeometry(.014,.01,.14,10),MAT.lw);tailHub.rotation.x=Math.PI/2;tailHub.position.set(0,.004,.6);root.add(tailHub);
-  const rud=[];
-  for(const side of[1,-1]){const fin=new THREE.Group();fin.position.set(0,.01,.54);fin.rotation.z=side*35*D2R;
-    const fm=new THREE.Mesh(panel(.23,.13,.08,.05,0,side,.09),MAT.lw);fm.position.x=side*.012;fin.add(fm);
-    const rp=new THREE.Group();rp.position.set(side*.13,.003,.54*0+.115);const rm=new THREE.Mesh(new THREE.BoxGeometry(.2,.005,.035),MAT.ctrl);rm.position.z=.017;rp.add(rm);fin.add(rp);rud.push(rp);root.add(fin)}
-  root.traverse(o=>{if(o.isMesh&&o.material!==MAT.disc){o.castShadow=true}});
-  return{root,tiltPiv,frontProps:tiltPiv.map(p=>p.userData.prop),rearProp:rpod.userData.prop,ail,rud}
-}
-const AC=buildModel();scene.add(AC.root);
-const fpvMount=new THREE.Group();fpvMount.position.set(0,.02,-.29);fpvMount.rotation.x=14*D2R;AC.root.add(fpvMount);fpvMount.add(fpvCam);
-
-/* ---------- state ---------- */
-const S={};
-const home=new V3(0,0,0);
-function reset(){
-  gustT=0;
-  Object.assign(S,{pos:new V3(0,GH,0),vel:new V3(),yaw:0,pitch:0,roll:0,tilt:0,tiltTgt:0,armed:false,mode:'QHOVER',
-    trans:'none',transT:0,rearScale:1,thrSet:0,mAh:0,crashed:false,onGround:true,groundT:0,latch:null,
-    F:0,R:0,I:0,V:16.4,arspd:0,alpha:0,stall:false,assistOn:false,time:0,flightT:0,battWarn:0,msg:'',msgT:0,paused:false,hdgAcc:0,lastHdg:0,
-    battRtl:false,battCrit:0,lastTz:0,altLatch:null,liftV:0,ctrl:null,rtlPhase:'vtol',rtlAlt:0,backT:0,Vrest:16.4,alphaRaw:0});
-  setMode('QHOVER',true);toast('Reset di home pad');
-}
-const isQ=m=>m!=='FBWA';
-
-/* ---------- input ---------- */
-const keys=new Set();
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
-  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
-  if(!e.repeat){const k=e.key.toLowerCase();
-    if(k==='enter')toggleArm();else if(k==='c')cycleCam();else if(k==='r')reset();else if(k===' ')S.paused=!S.paused;
-    else if('123456'.includes(k))setMode(['QSTABILIZE','QHOVER','QLOITER','FBWA','QRTL','QLAND'][+k-1])}
-  keys.add(e.key.toLowerCase())});
-addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-addEventListener('blur',()=>keys.clear());
-let padIdx=null;const prevBtn=[];let aHold=0;
-addEventListener('gamepadconnected',e=>{padIdx=e.gamepad.index;toast('Kontroler terhubung: '+e.gamepad.id.slice(0,40))});
-addEventListener('gamepaddisconnected',()=>{padIdx=null;toast('Kontroler terputus')});
-const dz=v=>Math.abs(v)<.08?0:(v-Math.sign(v)*.08)/.92;
-function readInput(dt){
-  const inp={thr:0,yaw:0,pitch:0,roll:0};
-  const k=a=>keys.has(a)?1:0;
-  inp.thr=k('w')-k('s');inp.yaw=k('d')-k('a');inp.pitch=k('arrowdown')-k('arrowup');inp.roll=k('arrowright')-k('arrowleft');
-  let gp=null;const list=navigator.getGamepads?navigator.getGamepads():[];
-  if(padIdx==null){for(const g of list)if(g){padIdx=g.index;break}}
-  if(padIdx!=null)gp=list[padIdx];
-  $('padDot').classList.toggle('on',!!gp);
-  $('padTxt').textContent=gp?(gp.id.split('(')[0].trim().slice(0,38)||'Kontroler')+' terhubung':'Colok stik Xbox, lalu tekan tombol apa saja.';
-  if(gp){const ax=gp.axes;const inv=$('invPitch').checked?-1:1;
-    const t=dz(-ax[1]||0),y=dz(ax[0]||0),p=dz(ax[3]||0)*inv,r=dz(ax[2]||0);
-    if(t||y||p||r){inp.thr=t;inp.yaw=y;inp.pitch=p;inp.roll=r}
-    const b=i=>gp.buttons[i]&&gp.buttons[i].pressed;const edge=i=>{const v=b(i),w=!prevBtn[i]&&v;prevBtn[i]=v;return w};
-    if(b(0)){aHold+=dt;if(aHold>=0.8&&aHold-dt<0.8)toggleArm()}else aHold=0;
-    if(edge(4))setMode('QSTABILIZE');if(edge(3))setMode('QHOVER');if(edge(2))setMode('QLOITER');if(edge(1))setMode('FBWA');
-    if(edge(5))setMode('QLAND');if(edge(13))setMode('QRTL');if(edge(8))cycleCam();if(edge(9))reset();
-  }
-  $('stL').style.left=50+inp.yaw*40+'%';$('stL').style.top=50-inp.thr*40+'%';
-  $('stR').style.left=50+inp.roll*40+'%';$('stR').style.top=50+inp.pitch*40+'%';
-  return inp;
-}
-
-/* ---------- modes ---------- */
-function setMode(m,silent){
-  if(!S.pos)return;
-  if(m===S.mode&&!silent)return;
-  const wasQ=isQ(S.mode);
-  if(m==='FBWA'&&wasQ){
-    if(S.onGround){S.tiltTgt=90;S.trans='none';if(!silent)toast('FBWA di darat: arm, lalu naikkan gas ke 60% untuk lempar tangan')}
-    else{S.trans='fwd';S.transT=0;S.rearScale=1;S.thrSet=Math.max(S.thrSet,.75);toast('Transisi ke depan: tilt 45°, tunggu airspeed 13 m/s')}
-  }
-  if(isQ(m))S.rearScale=1; // rear motor back in service whenever a VTOL mode is selected
-  S.altLatch=S.pos.y; // every mode change holds the height it starts at
-  S.rtlPhase='vtol';
-  if(m==='QRTL'&&!wasQ&&!S.onGround&&S.trans==='none'&&Math.hypot(S.pos.x-home.x,S.pos.z-home.z)>80){
-    // like ArduPilot QRTL from fixed-wing flight: return as a plane, VTOL only for the final approach
-    S.rtlPhase='plane';S.rtlAlt=S.pos.y;S.rearScale=0;S.latch=S.pos.clone();S.mode=m;
-    document.querySelectorAll('#bar [data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
-    if(!silent)toast('QRTL: pulang sebagai pesawat, mendarat VTOL');return}
-  if(isQ(m)&&!wasQ){S.trans=S.onGround?'none':'back';S.backT=0;if(!S.onGround)toast('Back-transition: motor tilt ke atas, pesawat melambat')}
-  // QSTABILIZE has manual throttle; with a self-centring stick it starts at the hover estimate so the aircraft does not drop
-  if(m==='QSTABILIZE')S.thrSet=S.onGround?0:clamp(Math.max(S.lastTz||0,P.mass*G)/(S.lastTzMax||(P.fMax+P.rMax)),.3,.95);
-  S.latch=S.pos.clone();S.mode=m;
-  document.querySelectorAll('#bar [data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
-  if(!silent&&m!=='FBWA')toast('Mode '+m);
-}
-function toggleArm(){
-  if(S.crashed){toast('Crash. Tekan reset dulu');return}
-  if(S.armed){if(!S.onGround){toast('Disarm ditolak: masih di udara');return}S.armed=false;toast('DISARMED');return}
-  if(!S.onGround){toast('Arm cuma bisa di darat');return}
-  if(S.mode==='QSTABILIZE'&&S.thrSet>.05){toast('Arm ditolak: gas harus di bawah');return}
-  S.armed=true;S.thrSet=0;S.groundT=0;toast('ARMED · '+S.mode);
-}
-
-/* ---------- physics ---------- */
-const q=new THREE.Quaternion(),eul=new THREE.Euler(0,0,0,'YXZ');
-const fwd=new V3(),up=new V3(),right=new V3(),air=new V3(),F=new V3(),tmp=new V3(),tmp2=new V3();
-let gustT=0;const gust=new V3();
-function bodyAxes(){eul.set(S.pitch,-S.yaw,-S.roll,'YXZ');q.setFromEuler(eul);fwd.set(0,0,-1).applyQuaternion(q);up.set(0,1,0).applyQuaternion(q);right.set(1,0,0).applyQuaternion(q)}
-function approach(cur,tgt,tau,rate,dt){return cur+clamp((tgt-cur)/tau,-rate,rate)*dt}
-// Li-ion (21700-class) resting voltage per cell vs state of charge
-const OCV=[[0,3.0],[.05,3.25],[.1,3.38],[.2,3.5],[.3,3.6],[.4,3.68],[.5,3.75],[.6,3.82],[.7,3.9],[.8,3.98],[.9,4.07],[1,4.2]];
-function ocv(soc){soc=clamp(soc,0,1);for(let i=1;i<OCV.length;i++)if(soc<=OCV[i][0]){const[a,va]=OCV[i-1],[b,vb]=OCV[i];return va+(vb-va)*(soc-a)/(b-a)}return 4.2}
-function step(dt,inp){
-  S.time+=dt;
-  const windSpd=+$('wind').value,dir=+$('windDir').value*D2R,gAmt=+$('gust').value;
-  gustT+=dt;gust.set(Math.sin(gustT*.7)+.5*Math.sin(gustT*1.9+1),.3*Math.sin(gustT*1.3+2),Math.cos(gustT*.53)+.5*Math.sin(gustT*2.3)).multiplyScalar(windSpd*.25*gAmt);
-  const wind=tmp2.set(-Math.sin(dir)*windSpd,0,Math.cos(dir)*windSpd).add(gust); // wind blowing FROM dir (0 = north = -Z)
-  const hFwd=new V3(Math.sin(S.yaw),0,-Math.cos(S.yaw)),hRight=new V3(Math.cos(S.yaw),0,Math.sin(S.yaw));
-  bodyAxes();
-  air.copy(S.vel).sub(wind);const Va=air.length();
-  const u=air.dot(fwd),w=air.dot(up);
-  S.alphaRaw=Va>1?Math.atan2(-w,u):0;S.alpha=Math.abs(S.alphaRaw)>Math.PI/2?wrap(S.alphaRaw-Math.PI):S.alphaRaw;S.arspd=Math.max(0,u);
-  const soc=1-S.mAh/P.cap,Voc=ocv(soc)*P.cells;S.Vrest=Voc;S.V=Voc-S.I*P.Rint;
-  const bf=clamp((S.V/15.2)**2,.45,1.15);
-  const TzMax=(P.fMax+P.rMax)*Math.min(bf,1.1);S.lastTzMax=TzMax;
-
-  // ----- control laws -----
-  let rollDes=0,pitchDes=0,yawRate=0,TzWorld=null,Fcmd=0,Rcmd=0;
-  const rtlPlane=S.mode==='QRTL'&&S.rtlPhase==='plane';
-  const planeLike=(S.mode==='FBWA'&&S.trans!=='fwd')||rtlPlane;
-  const q_mode=!planeLike;
-  // vertical controller: stick centred = hold the latched altitude (pulls back after a balloon), stick moved = climb/descend rate
-  const altHold=climb=>{if(Math.abs(climb)>.05||S.altLatch==null||S.onGround)S.altLatch=S.pos.y;else climb=clamp(.9*(S.altLatch-S.pos.y),-1.5,1.5);
-    return P.mass*(G+2.2*(climb-S.vel.y))};
-  if(planeLike){
-    if(rtlPlane){ // QRTL far from home: fly back as a plane at a safe height, then switch to VTOL for the landing
-      const d=new V3(home.x-S.pos.x,0,home.z-S.pos.z),L=d.length(),brg=Math.atan2(d.x,-d.z);
-      S.thrSet=.75;rollDes=clamp(wrap(brg-S.yaw)*1.2,-35*D2R,35*D2R);
-      const tgtAlt=Math.max(S.rtlAlt,25);pitchDes=clamp((tgtAlt-S.pos.y)*.03-S.vel.y*.05+.04,-.2,.25)+Math.abs(S.roll)*.18;
-      const stopDist=S.arspd*S.arspd/(2*2)+35;
-      if(L<stopDist){S.rtlPhase='vtol';S.trans='back';S.backT=0;S.rearScale=1;S.latch=S.pos.clone();S.altLatch=S.pos.y;toast('QRTL: dekat home, back-transition lalu mendarat')}
-    } else {
-      S.thrSet=clamp(S.thrSet+inp.thr*.6*dt,0,1);
-      // no landing gear: in plane mode the Stallion is hand launched (manual: "takeoff is done by hand throw")
-      if(S.onGround&&S.armed&&S.tilt>85&&S.thrSet>=.6){
-        S.pos.y=1.6;S.vel.set(Math.sin(S.yaw)*9,1.5,-Math.cos(S.yaw)*9);S.pitch=8*D2R;S.roll=0;S.onGround=false;S.thrSet=1;
-        toast('Lempar tangan: gas penuh, tahan sayap rata, naik pelan');}
-      rollDes=inp.roll*50*D2R;pitchDes=inp.pitch*22*D2R+2*D2R+Math.abs(S.roll)*.18;
-      yawRate=inp.yaw*15*D2R;
-    }
-    if(S.stall)pitchDes=Math.min(pitchDes,-12*D2R);
-    Fcmd=S.thrSet*P.fMax*Math.min(bf,1.1);Rcmd=0;
-    if(!S.assistOn)S.altLatch=S.pos.y; // plane flight: keep the VTOL height reference current
-    S.assistOn=false;
-    if($('assist').checked&&S.trans==='none'&&!S.onGround&&S.arspd<P.assistSpd&&S.armed){
-      S.assistOn=true;const need=clamp(altHold(0)-liftVert(),0,P.rMax*1.6);Rcmd=Math.min(need,P.rMax*Math.min(bf,1.1));}
-  } else {
-    // Q modes and forward transition: multicopter-style
-    let climb=inp.thr>=0?inp.thr*2.5:inp.thr*1.5;
-    yawRate=inp.yaw*90*D2R;
-    const lim=P.angleMax*D2R;
-    if(S.mode==='QSTABILIZE'){S.thrSet=clamp(S.thrSet+inp.thr*.6*dt,0,1);rollDes=inp.roll*lim;pitchDes=inp.pitch*lim}
-    else if(S.mode==='QHOVER'||S.trans==='fwd'){rollDes=inp.roll*lim;pitchDes=inp.pitch*lim;TzWorld=altHold(climb)}
-    else{ // position modes: QLOITER, QLAND, QRTL (VTOL part)
-      const vH=tmp.set(S.vel.x,0,S.vel.z);let vT=new V3();
-      if(S.trans==='back')S.latch=S.pos.clone(); // loiter point is where the aircraft finishes braking
-      if(S.mode==='QLOITER'){vT.addScaledVector(hFwd,-inp.pitch*6).addScaledVector(hRight,inp.roll*6);if(vT.lengthSq()<.01&&S.latch)vT.set(S.latch.x-S.pos.x,0,S.latch.z-S.pos.z).multiplyScalar(.8);else S.latch=S.pos.clone()}
-      else if(S.mode==='QRTL'){const d=new V3(home.x-S.pos.x,0,home.z-S.pos.z),L=d.length();
-        if(S.trans==='back'){vT.set(0,0,0);climb=0}
-        else{vT=L>1?d.multiplyScalar(Math.min(6,L*.5)/L):d.multiplyScalar(.8);
-          if(L>6)yawRate=clamp(wrap(Math.atan2(home.x-S.pos.x,-(home.z-S.pos.z))-S.yaw)*1.2,-1,1);
-          climb=S.pos.y<12&&L>6?1.5:(L<2.5?-(S.pos.y>6?1.5:.5):0)}}
-      else{vT.set(S.latch.x-S.pos.x,0,S.latch.z-S.pos.z).multiplyScalar(.6);climb=S.trans==='back'?0:(S.pos.y>6?-1.5:-.5);if(inp.thr>.3)climb=0}
-      if(vT.length()>8)vT.setLength(8);
-      const aMax=S.trans==='back'?2:4; // Q_TRANS_DECEL 2 m/s² while braking from plane speed
-      const a=vT.sub(vH).multiplyScalar(1.3);if(a.length()>aMax)a.setLength(aMax);
-      pitchDes=-Math.atan(a.dot(hFwd)/G);rollDes=Math.atan(a.dot(hRight)/G);
-      // Q_WVANE_ENABLE: when the sticks are free, slowly turn the nose toward the direction the controller has to push (into the wind)
-      S.wv=S.wv||new V3();S.wv.lerp(a,Math.min(1,dt/2));
-      const homeNear=S.mode!=='QRTL'||Math.hypot(home.x-S.pos.x,home.z-S.pos.z)<30;
-      if($('wvane').checked&&Math.abs(inp.yaw)<.05&&S.trans==='none'&&homeNear&&S.wv.length()>.35){
-        const yT=Math.atan2(S.wv.x,-S.wv.z);yawRate=clamp(wrap(yT-S.yaw)*.8,-30*D2R,30*D2R)*Math.min(1,S.wv.length()/1.2)}
-      // Q_FWD_THR_USE: instead of pitching the nose down (the wing would push the aircraft down), keep pitch >= -3° (Q_FWD_PIT_LIM)
-      // and tilt the front motors forward to make the forward thrust
-      S.fwdTilt=0;
-      if(S.trans==='none'&&pitchDes<-3*D2R){const ax=G*Math.tan(-pitchDes)-G*Math.tan(3*D2R);pitchDes=-3*D2R;
-        const fz=(2/3)*P.mass*G;S.fwdTilt=clamp(Math.atan2(P.mass*ax,fz)/D2R,0,P.tiltMax)}
-      TzWorld=altHold(climb)}
-    if(S.trans==='fwd'){pitchDes=clamp(pitchDes,-8*D2R,4*D2R)}
-    if(S.trans==='back'){const vf=S.vel.dot(hFwd);pitchDes=clamp(Math.max(pitchDes,clamp(vf*.6*D2R,0,10*D2R)),-10*D2R,10*D2R)} // gentle nose-up braking, limited so the wing does not balloon
-    // keep enough thrust for height: lean is limited by thrust headroom (altitude has priority over position), max Q_ANGLE_MAX
-    const needV=P.mass*G*1.05,head=Math.acos(clamp(needV/(0.95*TzMax),0,1));
-    const leanMax=Math.min(lim,Math.max(8*D2R,head)),lean=Math.hypot(rollDes,pitchDes);
-    if(lean>leanMax){rollDes*=leanMax/lean;pitchDes*=leanMax/lean}
-  }
-  // attitude (kinematic, rate limited)
-  const rRate=(q_mode?150:140)*D2R,pRate=(q_mode?120:70)*D2R;
-  if(S.onGround&&!S.armed){rollDes=0;pitchDes=0}
-  S.roll=approach(S.roll,rollDes,.16,rRate,dt);S.pitch=approach(S.pitch,pitchDes,.2,pRate,dt);
-  // heading: weathervane into relative wind when flying as a plane, otherwise yaw stick
-  if(!q_mode&&Va>5&&!S.onGround){const aH=Math.atan2(air.x,-air.z);S.yaw=wrap(S.yaw+(wrap(aH-S.yaw)*3+yawRate)*dt)}
-  else if(!S.onGround||S.armed){S.yaw=wrap(S.yaw+yawRate*dt*(S.onGround?0:1))}
-  bodyAxes();
-
-  // tilt servo
-  if(S.mode==='FBWA'){
-    if(S.trans==='fwd'){S.transT+=dt;
-      if(S.arspd>=P.arspdMin){S.tiltTgt=90;S.rearScale=Math.max(0,S.rearScale-dt/2);if(S.tilt>89.5&&S.rearScale<=0){S.trans='none';toast('Transisi selesai · FBWA');S.thrSet=.6}}
-      else S.tiltTgt=P.tiltMax;
-      if(S.transT>20&&S.trans==='fwd'){toast('Transisi kelamaan: cek angin/gas');S.transT=0}
-    } else S.tiltTgt=90;
-  } else if(rtlPlane){S.tiltTgt=90}
-  else {S.tiltTgt=(S.trans==='none'&&(S.mode==='QLOITER'||S.mode==='QLAND'||S.mode==='QRTL'))?(S.fwdTilt||0):0;if(S.trans==='back'){S.backT=(S.backT||0)+dt;if(S.tilt<1&&(Math.hypot(S.vel.x,S.vel.z)<3||S.backT>8))S.trans='none'}}
-  S.tilt=S.tilt<S.tiltTgt?Math.min(S.tiltTgt,S.tilt+P.tiltRateUp*dt):Math.max(S.tiltTgt,S.tilt-P.tiltRateDn*dt);
-  const tr=S.tilt*D2R,c=Math.cos(tr),s=Math.sin(tr);
-
-  // thrust allocation
-  if(TzWorld!=null||(S.mode==='QSTABILIZE'&&S.trans!=='fwd')){
-    let Tz=S.mode==='QSTABILIZE'?S.thrSet*TzMax:TzWorld/Math.max(up.y*(S.trans==='none'?1:1),.5);
-    if(S.mode!=='QSTABILIZE')Tz-=liftVert();
-    Tz=clamp(Tz,0,TzMax);S.lastTz=Tz;
-    if(S.onGround&&(S.mode==='QHOVER'||S.mode==='QLOITER'||S.mode==='QLAND')&&inp.thr<.25)Tz=Math.min(Tz,P.mass*G*.3);
-    if(S.onGround&&S.mode==='QRTL')Tz=Math.min(Tz,P.mass*G*.3);
-    const fCap=P.fMax*Math.min(bf,1.1),rCap=P.rMax*Math.min(bf,1.1);
-    Fcmd=Math.min(fCap,(2/3)*Tz/Math.max(c,.3));
-    if(S.trans==='fwd')Fcmd=Math.max(Fcmd,fCap*S.thrSet);
-    Rcmd=clamp(Tz-Fcmd*c,0,rCap)*S.rearScale;
-  }
-  if(!S.armed||S.crashed){Fcmd=0;Rcmd=0}
-  S.F=Fcmd;S.R=Rcmd;
-
-  // ----- forces -----
-  F.set(0,-P.mass*G,0);
-  const fAxis=tmp.copy(up).multiplyScalar(c).addScaledVector(fwd,s);
-  const inflowF=Math.max(0,-air.dot(fAxis)*-1);
-  const effF=Fcmd*bf/bf*Math.max(0,1-Math.max(0,air.dot(fAxis))/P.vPitch);
-  F.addScaledVector(fAxis,effF);
-  const effR=Rcmd*Math.max(0,1-Math.max(0,air.dot(up))/P.vPitch);
-  F.addScaledVector(up,effR);
-  if(Va>.5){
-    const qd=.5*RHO*Va*Va,aD=air.clone().divideScalar(Va);
-    const a=S.alpha,aS=(P.CLmax-P.CL0)/P.CLa,reversed=Math.abs(S.alphaRaw)>Math.PI/2;
-    let CL=P.CL0+P.CLa*a;S.stall=false;
-    if(a>aS){CL=Math.max(.35,P.CLmax-3*(a-aS));S.stall=Va>4&&!reversed}
-    if(a<-aS){CL=Math.min(-.35,-P.CLmax+3*(-a-aS))}
-    if(reversed)CL=0; // air from behind (hovering downwind): no useful lift, only drag of the panel it sees
-    const k=1/(Math.PI*P.e*P.AR);
-    const CD=(reversed?.08:P.CD0+k*CL*CL)+1.1*Math.sin(a)**2;
-    const Ldir=new V3().crossVectors(right,aD).normalize();
-    F.addScaledVector(Ldir,qd*P.S*CL).addScaledVector(aD,-qd*P.S*CD);
-    const vs=air.dot(right);F.addScaledVector(right,-.5*RHO*.07*1.0*Math.abs(vs)*vs);
-    S.liftV=qd*P.S*CL*Ldir.y;
-  } else S.liftV=0;
-  // current draw
-  const vAxF=Math.max(0,air.dot(fAxis)),vAxR=Math.max(0,air.dot(up));
-  const perF=effF/2,perR=effR;
-  S.I=(2*(.49*perF**1.5+perF*vAxF/7.5)+(.49*perR**1.5+perR*vAxR/7.5))*(S.armed?1:0)+.6;
-  S.mAh+=S.I*dt/3.6;
-  // integrate
-  S.vel.addScaledVector(F,dt/P.mass);S.pos.addScaledVector(S.vel,dt);
-  // ground
-  if(S.pos.y<=GH){
-    const vy=-S.vel.y,vh=Math.hypot(S.vel.x,S.vel.z);
-    if(!S.onGround&&!S.crashed){
-      const bad=vy>2.8||Math.abs(S.roll)>40*D2R||S.pitch<-25*D2R||vh>13;
-      if(bad){S.crashed=true;S.armed=false;toast('CRASH · '+(vy>2.8?'turun terlalu cepat ('+vy.toFixed(1)+' m/s)':vh>13?'terlalu kencang saat sentuh tanah':'sudut terlalu miring')+' · tekan R / Menu');}
-      else if(S.time>1)toast(vh>4?'Belly landing '+(vh*3.6).toFixed(0)+' km/j':'Touchdown');
-    }
-    S.pos.y=GH;if(S.vel.y<0)S.vel.y=0;S.vel.x*=Math.exp(-3*dt);S.vel.z*=Math.exp(-3*dt);S.onGround=true;
-  } else S.onGround=S.pos.y<GH+.02;
-  if(S.onGround&&S.armed&&!S.crashed){S.groundT+=dt;if((S.mode==='QLAND'||S.mode==='QRTL')&&S.groundT>2&&S.time>1){S.armed=false;toast('Mendarat · auto disarm')}}else S.groundT=0;
-  if(!S.onGround&&S.armed)S.flightT+=dt;
-  // battery failsafe (BATT_LOW_VOLT 3.3/sel → QRTL, BATT_CRT_VOLT 3.0/sel → QLAND)
-  // failsafe on sag-compensated (resting) voltage, as recommended for Li-ion packs: low 3.4 V/sel for 10 s → QRTL, critical 3.2 V/sel for 5 s → QLAND
-  const vc=S.Vrest/P.cells;
-  if(S.armed&&!S.onGround){
-    if(vc<3.2&&S.mode!=='QLAND'){S.battCrit=(S.battCrit||0)+dt;if(S.battCrit>5){setMode('QLAND');toast('BATERAI KRITIS → QLAND')}}
-    else S.battCrit=0;
-    if(vc<3.4&&S.mode!=='QRTL'&&S.mode!=='QLAND'&&!S.battRtl){S.battWarn+=dt;if(S.battWarn>10){S.battRtl=true;setMode('QRTL');toast('BATERAI LOW → QRTL')}}
-    else if(vc>=3.4)S.battWarn=0}
-  // heading accumulator for the circuit lesson
-  if(S.mode==='FBWA'&&S.trans==='none'){S.hdgAcc+=wrap(S.yaw-S.lastHdg)}S.lastHdg=S.yaw;
-  S.ctrl={roll:inp.roll,pitch:inp.pitch,yaw:inp.yaw};
-}
-function liftVert(){return Math.max(0,S.liftV||0)}
-
-/* ---------- lessons ---------- */
-const LESSONS=[
- {t:'Arm di QHOVER',d:'Pastikan mode QHOVER, lalu tahan A (atau Enter).',ok:()=>S.armed&&S.mode==='QHOVER'},
- {t:'Take-off ke 10 m, tahan 5 detik',d:'Stik kiri ke atas untuk naik. Lepas stik di tengah = tahan ketinggian.',ok:()=>{const ok=!S.onGround&&S.pos.y>8&&S.pos.y<12&&S.mode==='QHOVER';L.t=ok?L.t+dtL:0;return L.t>5}},
- {t:'QLOITER: maju 30 m lalu balik',d:'Tekan X. Stik kanan = arah geser. Lepas stik = diam di tempat walau ada angin.',ok:()=>{const d=Math.hypot(S.pos.x,S.pos.z);if(S.mode==='QLOITER'&&d>30)L.far=true;return L.far&&d<8&&S.mode==='QLOITER'}},
- {t:'Naik ke 30 m, transisi ke FBWA',d:'Tekan Y, naik ke 30 m, hadap ke arah angin, lalu tekan B. Motor tilt 45° sampai airspeed 13 m/s, lalu tilt penuh.',ok:()=>S.mode==='FBWA'&&S.trans==='none'&&!S.onGround},
- {t:'Satu putaran penuh di FBWA',d:'Miringkan pakai stik kanan, tarik sedikit ke belakang biar tidak turun. Jaga kecepatan di atas 50 km/j.',ok:()=>Math.abs(S.hdgAcc)>2*Math.PI},
- {t:'Back-transition ke QHOVER',d:'Tekan Y. Motor tilt ke atas dan pesawat melambat sampai hampir diam.',ok:()=>S.mode==='QHOVER'&&S.trans==='none'&&!S.onGround&&Math.hypot(S.vel.x,S.vel.z)<3},
- {t:'QLAND di dekat home (< 10 m)',d:'Terbang ke atas pad H pakai QLOITER, lalu tekan RB. Pesawat turun dan disarm sendiri.',ok:()=>S.onGround&&!S.armed&&!S.crashed&&Math.hypot(S.pos.x,S.pos.z)<10&&S.flightT>5}];
-let L={i:store.get('stallionLesson',0),t:0,far:false};let dtL=0;
-function renderLessons(){const ol=$('lessons');ol.innerHTML='';LESSONS.forEach((l,i)=>{const li=document.createElement('li');li.className=i<L.i?'done':i===L.i?'cur':'';li.innerHTML=`${l.t}<small>${l.d}</small>`;ol.appendChild(li)})}
-function checkLesson(dt){dtL=dt;if(L.i>=LESSONS.length)return;if(LESSONS[L.i].ok()){L.i++;L.t=0;L.far=false;store.set('stallionLesson',L.i);renderLessons();toast(L.i>=LESSONS.length?'Semua latihan selesai':'Latihan '+L.i+' selesai')}}
-$('bLessonReset').onclick=()=>{L={i:0,t:0,far:false};store.set('stallionLesson',0);renderLessons()};
-
-/* ---------- camera ---------- */
-let camMode='chase';
-const camModes=['chase','fpv','pilot','orbit'];
-function cycleCam(){camMode=camModes[(camModes.indexOf(camMode)+1)%camModes.length];$('cam').value=camMode;applyCam()}
-function applyCam(){controls.enabled=camMode==='orbit';$('horizon').hidden=$('cross').hidden=camMode!=='fpv';if(camMode==='orbit'){controls.target.copy(S.pos);camera.position.copy(S.pos).add(new V3(4,2,4))}}
-$('cam').onchange=e=>{camMode=e.target.value;applyCam()};
-const camPos=new V3(0,1.5,5);
-function updateCam(dt){
-  if(camMode==='chase'){const h=new V3(Math.sin(S.yaw),0,-Math.cos(S.yaw));const want=S.pos.clone().addScaledVector(h,-4.2).add(new V3(0,1.3,0));if(want.y<.4)want.y=.4;
-    camPos.lerp(want,1-Math.exp(-dt*4));camera.position.copy(camPos);camera.lookAt(S.pos.x,S.pos.y+.3,S.pos.z);camera.fov=55}
-  else if(camMode==='pilot'){camera.position.set(-3,1.7,6);camera.lookAt(S.pos);const d=camera.position.distanceTo(S.pos);camera.fov=clamp(55*12/Math.max(d,12),8,55)}
-  else if(camMode==='orbit'){controls.target.lerp(S.pos,1-Math.exp(-dt*6));controls.update()}
-  camera.updateProjectionMatrix();
-}
-
-/* ---------- HUD ---------- */
-let toastT=0;function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');toastT=3}
-const card=['U','TL','T','TG','S','BD','B','BL'];
-function fmtT(s){s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
-function hud(){
-  const gs=Math.hypot(S.vel.x,S.vel.z)*3.6,as=S.arspd*3.6,alt=S.pos.y-GH,vs=S.vel.y,vc=S.V/P.cells,pct=Math.round(100*(1-S.mAh/P.cap));
-  const hd=Math.hypot(S.pos.x,S.pos.z),brg=Math.atan2(-S.pos.x,S.pos.z),rel=wrap(brg-S.yaw),arrows='↑↗→↘↓↙←↖';
-  const ha=arrows[(Math.round(rel/(Math.PI/4))+8)%8];
-  const st=S.crashed?'<span class="b">CRASH</span>':S.armed?'<span class="a">ARMED</span>':'<span class="g">DISARMED</span>';
-  let tr='';if(S.mode==='QRTL'&&S.rtlPhase==='plane')tr='<span class="w">PULANG (PESAWAT)</span>';else if(S.trans==='fwd')tr=`<span class="w">TRANSISI ${S.arspd<P.arspdMin?'tunggu airspeed':'tilt penuh'}</span>`;else if(S.trans==='back')tr='<span class="w">BACK-TRANSISI</span>';
-  $('osdTL').innerHTML=`<span id="mode">${S.mode}</span>  ${st}\n${tr}${S.assistOn?'<span class="w">Q_ASSIST</span>':''}${S.paused?'<span class="w">PAUSE</span>':''}`;
-  $('osdTR').innerHTML=`<span class="${vc<3.3?'b':vc<3.5?'w':''}">${S.V.toFixed(1)}V ${vc.toFixed(2)}/sel</span>\n${S.I.toFixed(1)}A  ${Math.round(S.mAh)}mAh  ${pct}%\n⏱ ${fmtT(S.flightT)}`;
-  $('osdBL').innerHTML=`ALT ${alt.toFixed(1).padStart(5)} m\nVS  ${(vs>=0?'+':'')+vs.toFixed(1)} m/s\nAS  ${as.toFixed(0).padStart(3)} km/j\nGS  ${gs.toFixed(0).padStart(3)} km/j`;
-  const thr=S.mode==='FBWA'&&S.trans==='none'?S.thrSet:(S.F+S.R)/(P.fMax+P.rMax);
-  $('osdBR').innerHTML=`HOME ${ha} ${hd.toFixed(0)} m\nTILT ${S.tilt.toFixed(0).padStart(2)}°\nGAS ${Math.round(thr*100).toString().padStart(3)}%\nAOA ${(S.alpha/D2R).toFixed(0)}°`;
-  let c='';const vr=S.Vrest/P.cells;if(S.stall&&!S.onGround&&(S.mode==='FBWA'||S.rtlPhase==='plane')&&!S.assistOn)c='<span class="b">STALL</span>';else if(vr<3.4&&S.armed)c='<span class="b">BATT LOW</span>';
-  $('osdC').innerHTML=c;
-  if(camMode==='fpv'){const h=$('horizon');h.style.transform=`translateY(${(S.pitch-14*D2R)*300}px) rotate(${S.roll/D2R}deg)`}
-  const ws=+$('wind').value,wd=+$('windDir').value;$('windV').textContent=ws+' m/s';$('windDirV').textContent='dari '+(['utara','timur laut','timur','tenggara','selatan','barat daya','barat','barat laut'][Math.round(wd/45)%8]);
-  scene.userData.sock.rotation.y=Math.PI/2-(wd*D2R)+Math.PI;scene.userData.sock.children[0].rotation.z=Math.PI/2-clamp(ws/8,0,1)*.0;
-}
-
-/* ---------- visuals sync ---------- */
-function syncModel(dt){
-  eul.set(S.pitch,-S.yaw,-S.roll,'YXZ');AC.root.position.copy(S.pos);AC.root.quaternion.setFromEuler(eul);
-  AC.tiltPiv.forEach(p=>p.rotation.x=-S.tilt*D2R);
-  // blades fade into a blur disc smoothly (no on/off toggling), blades spin at a slow display rate to avoid strobing
-  const spin=(pr,T,dir)=>{const w=S.armed?(T>0?40+T*25:35):0;const k=clamp((w-30)/120,0,1);
-    pr.userData.spin=(pr.userData.spin||0)+dir*Math.min(w,22)*dt;pr.userData.blades.rotation.y=pr.userData.spin;
-    pr.userData.disc.material.opacity=.05+k*.14;pr.userData.blades.visible=k<.85;
-    pr.userData.blades.children.forEach(h=>h.children[0].material.opacity=1)};
-  spin(AC.frontProps[0],S.F/2,1);spin(AC.frontProps[1],S.F/2,-1);spin(AC.rearProp,S.R,-1);
-  const c=S.ctrl||{roll:0,pitch:0,yaw:0};
-  AC.ail[0].rotation.x=-c.roll*.35;AC.ail[1].rotation.x=c.roll*.35;
-  AC.rud[0].rotation.x=(c.pitch-c.yaw)*.3;AC.rud[1].rotation.x=(c.pitch+c.yaw)*.3;
-  // shadow camera follows the aircraft but snaps to whole shadow texels, so the shadows do not shimmer
-  const texel=12/2048,snap=v=>Math.round(v/texel)*texel;
-  sun.target.position.set(snap(S.pos.x),snap(S.pos.y),snap(S.pos.z));sun.position.copy(sun.target.position).add(new V3(18,40,10));
-  sun.target.updateMatrixWorld();
-}
-
-/* ---------- sound (Web Audio, synthesized; starts after the first click or key press) ---------- */
-const SND={ctx:null,on:store.get('stallionSnd',true),motors:[],wind:null,master:null};
-function audioInit(){
-  if(SND.ctx)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-  const ctx=new AC();SND.ctx=ctx;SND.master=ctx.createGain();SND.master.gain.value=SND.on?.55:0;SND.master.connect(ctx.destination);
-  const noiseBuf=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  for(let m=0;m<3;m++){ // each motor: buzzy saw + 3-blade pass harmonic + a little noise, through a low-pass
-    const g=ctx.createGain();g.gain.value=0;const lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1800;lp.Q.value=.7;
-    const o1=ctx.createOscillator();o1.type='sawtooth';const o2=ctx.createOscillator();o2.type='triangle';
-    const g2=ctx.createGain();g2.gain.value=.5;o1.connect(lp);o2.connect(g2).connect(lp);
-    const n=ctx.createBufferSource();n.buffer=noiseBuf;n.loop=true;const nb=ctx.createBiquadFilter();nb.type='bandpass';nb.Q.value=1.5;const ng=ctx.createGain();ng.gain.value=.35;n.connect(nb).connect(ng).connect(lp);
-    const pan=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain();if(pan.pan)pan.pan.value=[.5,-.5,0][m];
-    lp.connect(g).connect(pan).connect(SND.master);o1.start();o2.start();n.start(ctx.currentTime+m*.37);
-    SND.motors.push({g,o1,o2,nb,lp})}
-  const wn=ctx.createBufferSource();wn.buffer=noiseBuf;wn.loop=true;const wf=ctx.createBiquadFilter();wf.type='lowpass';wf.frequency.value=500;const wg=ctx.createGain();wg.gain.value=0;
-  wn.connect(wf).connect(wg).connect(SND.master);wn.start();SND.wind={g:wg,f:wf};
-}
-['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>{audioInit();SND.ctx&&SND.ctx.state==='suspended'&&SND.ctx.resume()},{passive:true}));
-$('bSnd').setAttribute('aria-pressed',SND.on);
-$('bSnd').onclick=()=>{SND.on=!SND.on;store.set('stallionSnd',SND.on);$('bSnd').setAttribute('aria-pressed',SND.on);if(SND.master)SND.master.gain.value=SND.on?.55:0;renderer.domElement.focus()};
-function soundUpdate(){
-  if(!SND.ctx)return;const t=SND.ctx.currentTime;
-  const camP=camMode==='fpv'?S.pos:camera.position;const dist=camP.distanceTo(S.pos);
-  const near=camMode==='fpv'?1:clamp(6/Math.max(dist,6),0,1)**1.2; // quieter when the aircraft is far from the camera
-  const th=[S.F/2,S.F/2,S.R];
-  SND.motors.forEach((m,i)=>{const T=S.armed&&!S.crashed?th[i]:0;const on=S.armed&&!S.crashed;
-    const rot=on?55+26*Math.sqrt(Math.max(T,0))*6:0; // rotor rev/s, rough: ~7 N per motor ≈ 180 Hz
-    m.o1.frequency.setTargetAtTime(Math.max(rot,20)*(1+i*.013),t,.06);m.o2.frequency.setTargetAtTime(Math.max(rot,20)*3,t,.06);
-    m.nb.frequency.setTargetAtTime(400+rot*4,t,.1);m.lp.frequency.setTargetAtTime(900+rot*6,t,.1);
-    m.g.gain.setTargetAtTime(on?(.05+.11*Math.min(T/8,1.3))*near:0,t,.08)});
-  const as=S.arspd;SND.wind.g.gain.setTargetAtTime(Math.min(.25,(as/25)**2*.25)*(camMode==='fpv'?1:near),t,.2);SND.wind.f.frequency.setTargetAtTime(300+as*40,t,.2);
-}
-
-/* ---------- loop ---------- */
-function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);camera.aspect=fpvCam.aspect=w/h;camera.updateProjectionMatrix();fpvCam.updateProjectionMatrix()}
-new ResizeObserver(resize).observe(view);
-document.querySelectorAll('#bar [data-m]').forEach(b=>b.onclick=()=>{setMode(b.dataset.m);renderer.domElement.focus()});
-$('bArm').onclick=()=>{toggleArm();renderer.domElement.focus()};$('bCam').onclick=()=>{cycleCam();renderer.domElement.focus()};$('bReset').onclick=()=>{reset();renderer.domElement.focus()};
-reset();renderLessons();resize();applyCam();
-let last=performance.now(),hudT=0;
-function frame(now){
-  const dt=Math.min(.05,(now-last)/1000);last=now;
-  const inp=readInput(dt);
-  if(!S.paused&&!S.crashed){const n=4;for(let i=0;i<n;i++)step(dt/n,inp)}
-  checkLesson(dt);syncModel(dt);updateCam(dt);
-  scene.userData.sky.position.copy(camMode==='fpv'?S.pos:camera.position);
-  hudT-=dt;if(hudT<=0){hud();soundUpdate();hudT=1/15}
-  toastT-=dt;if(toastT<=0)$('toast').classList.remove('on');
-  renderer.render(scene,camMode==='fpv'?fpvCam:camera);
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-window.__sim={S,setMode,toggleArm,reset,step,run:(sec,inp={thr:0,yaw:0,pitch:0,roll:0},every=1)=>{const out=[];const n=Math.round(sec*240);for(let i=0;i<n;i++){step(1/240,inp);if(i%Math.round(every*240)===0)out.push([S.time.toFixed(1),S.mode,S.trans,(S.pos.y).toFixed(1),S.vel.y.toFixed(2),Math.hypot(S.vel.x,S.vel.z).toFixed(1),S.tilt.toFixed(0),(S.pitch/D2R).toFixed(0),S.F.toFixed(1),S.R.toFixed(1),(S.liftV||0).toFixed(1),S.lastTz&&S.lastTz.toFixed(1),S.V.toFixed(1)].join(' '))}return out.join('\n')}};
-</script>
+        <footer class="p-4 bg-white md:p-8 lg:p-10 dark:bg-gray-800">
+          <div class="mx-auto max-w-screen-xl text-center">
+            <span class="text-sm text-gray-500 sm:text-center dark:text-gray-400">© 2022 <a href="#" class="hover:underline">Galih Prakoso Damar Aji</a>
+            </span>
+          </div>
+        </footer>
+  
+</body>
+</html>
